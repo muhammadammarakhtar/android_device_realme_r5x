@@ -1,5 +1,17 @@
 <compatibility-matrix version="4.0" type="framework">
 <hal format="hidl" optional="true">
+    <name>com.qualcomm.qti.wifidisplayhal</name>
+    <version>1.0</version>
+    <interface>
+        <name>IDSManager</name>
+        <instance>wifidisplaydshal</instance>
+    </interface>
+    <interface>
+        <name>IHDCPSession</name>
+        <instance>wifidisplayhdcphal</instance>
+    </interface>
+</hal>
+<hal format="hidl" optional="true">
     <name>vendor.egistec.hardware.fingerprint</name>
     <version>4.0</version>
     <interface>
@@ -53,7 +65,6 @@
      <interface>
      <name>IUimRemoteServiceClient</name>
      <instance>uimRemoteClient0</instance>
-     <instance>uimRemoteClient1</instance>
-     </interface>
+     </instance>
 </hal>
 </compatibility-matrix>
