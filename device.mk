@@ -4,7 +4,6 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 
-OVERRIDE_PRODUCT_COMPRESSED_APEX := false
 
 # Call the proprietary setup
  $(call inherit-product, vendor/realme/r5x/r5x-vendor.mk)
