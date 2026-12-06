@@ -25,8 +25,10 @@ Session::Session(FingerprintDevice* device, int userId, std::shared_ptr<ISession
                  LockoutTracker lockoutTracker)
     : mDevice(device), mLockoutTracker(lockoutTracker), mUserId(userId), mCb(cb) {
     mDeathRecipient = AIBinder_DeathRecipient_new(onClientDeath);
+}
 
-    auto path = std::format("/data/vendor_de/{}/fpdata/", userId);
+void Session::setActiveGroup() {
+    auto path = std::format("/data/vendor_de/{}/fpdata", mUserId);
     mDevice->setActiveGroup(mUserId, path.c_str());
 }
 
@@ -48,7 +50,7 @@ ndk::ScopedAStatus Session::revokeChallenge(int64_t challenge) {
 
 ndk::ScopedAStatus Session::enroll(const HardwareAuthToken& hat,
                                    std::shared_ptr<ICancellationSignal>* out) {
-    hw_auth_token_t authToken;
+    hw_auth_token_t authToken{};
     translate(hat, authToken);
     int error = mDevice->enroll(&authToken, mUserId, 60);
     if (error) {
@@ -62,7 +64,10 @@ ndk::ScopedAStatus Session::enroll(const HardwareAuthToken& hat,
 
 ndk::ScopedAStatus Session::authenticate(int64_t operationId,
                                          std::shared_ptr<ICancellationSignal>* out) {
-    checkSensorLockout();
+    if (checkSensorLockout()) {
+        *out = SharedRefBase::make<CancellationSignal>(this);
+        return ndk::ScopedAStatus::ok();
+    }
     int error = mDevice->authenticate(operationId, mUserId);
     if (error) {
         ALOGE("authenticate failed: %d", error);
@@ -182,7 +187,6 @@ ndk::ScopedAStatus Session::cancel() {
     int ret = mDevice->cancel();
 
     if (ret == 0) {
-        mCb->onError(Error::CANCELED, 0 /* vendorCode */);
         return ndk::ScopedAStatus::ok();
     }
 

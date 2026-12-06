@@ -19,8 +19,8 @@ namespace aidl::android::hardware::biometrics::fingerprint {
 
 class LockoutTracker {
   public:
-    LockoutTracker() : mFailedCount(0) {}
-    ~LockoutTracker() {}
+    LockoutTracker() = default;
+    ~LockoutTracker() = default;
 
     enum class LockoutMode : int8_t { kNone = 0, kTimed, kPermanent };
 
@@ -38,9 +38,9 @@ class LockoutTracker {
     }
 
   private:
-    int32_t mFailedCount;
-    int64_t mLockoutTimedStart;
-    LockoutMode mCurrentMode;
+    int32_t mFailedCount = 0;
+    int64_t mLockoutTimedStart = 0;
+    LockoutMode mCurrentMode = LockoutMode::kNone;
 };
 
 }  // namespace aidl::android::hardware::biometrics::fingerprint

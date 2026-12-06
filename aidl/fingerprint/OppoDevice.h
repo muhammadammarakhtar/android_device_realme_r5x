@@ -8,6 +8,8 @@
 
 #include <vendor/oppo/hardware/biometrics/fingerprint/2.1/IBiometricsFingerprint.h>
 
+#include <condition_variable>
+#include <mutex>
 #include <vector>
 
 #include "FingerprintDevice.h"
@@ -49,7 +51,10 @@ class OppoDevice : public FingerprintDevice {
 
     // The OPPO service does not always answer cancel() or enumerate(), so the
     // shim tracks whether it did and synthesises the missing callback.
+    std::mutex mCancelMutex;
+    std::condition_variable mCancelCv;
     bool mReceivedCancel = false;
+    bool mIgnoreLateCancel = false;
     bool mReceivedEnumerate = false;
     std::vector<uint32_t> mKnownFingers;
     uint32_t mGid = 0;

@@ -173,7 +173,12 @@ uint64_t RbsDevice::getAuthenticatorId() {
 }
 
 int RbsDevice::cancel() {
-    return mDevice->rbs_cancel();
+    mReceivedCancel.store(false);
+    int ret = mDevice->rbs_cancel();
+    if (ret == 0 && !mReceivedCancel.load()) {
+        notifyError(FINGERPRINT_ERROR_CANCELED);
+    }
+    return ret;
 }
 
 int RbsDevice::enumerate() {
@@ -288,6 +293,7 @@ void RbsDevice::onCallback(uint32_t eventId, uint32_t value1, uint32_t value2, v
         // Error
         case 0x3eb:
         case 0x401:
+            self->mReceivedCancel.store(true);
             self->notifyError(FINGERPRINT_ERROR_CANCELED);
             break;
         case 0x40e:

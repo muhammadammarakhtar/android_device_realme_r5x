@@ -8,6 +8,7 @@
 
 #include <rbs_fingerprint.h>
 
+#include <atomic>
 #include <mutex>
 
 #include "FingerprintDevice.h"
@@ -44,6 +45,7 @@ class RbsDevice : public FingerprintDevice {
     rbs_fingerprint_device_t* mDevice = nullptr;
     uint64_t mChallenge = 0;
     uint32_t mGid = 9999;
+    std::atomic<bool> mReceivedCancel{false};
     std::mutex mCallbackMutex;
 };
 

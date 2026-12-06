@@ -119,6 +119,7 @@ ndk::ScopedAStatus Fingerprint::createSession(int32_t /*sensorId*/, int32_t user
     mSession = SharedRefBase::make<Session>(mDevice.get(), userId, cb, mLockoutTracker);
     *out = mSession;
 
+    mSession->setActiveGroup();
     mSession->linkToDeath(cb->asBinder().get());
 
     return ndk::ScopedAStatus::ok();

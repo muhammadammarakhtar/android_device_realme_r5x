@@ -9,6 +9,7 @@
 #include "OppoDevice.h"
 
 #include <cerrno>
+#include <chrono>
 #include <cstring>
 #include <hidl/HidlTransportSupport.h>
 #include <log/log.h>
@@ -169,6 +170,11 @@ uint64_t OppoDevice::preEnroll() {
 }
 
 int OppoDevice::enroll(const hw_auth_token_t* hat, uint32_t gid, uint32_t timeoutSec) {
+    {
+        std::lock_guard<std::mutex> lock(mCancelMutex);
+        mReceivedCancel = false;
+        mIgnoreLateCancel = false;
+    }
     ::android::hardware::hidl_array<uint8_t, 69> token;
     memcpy(token.data(), hat, sizeof(hw_auth_token_t));
     return toLegacyStatus(mService->enroll(token, gid, timeoutSec));
@@ -183,13 +189,32 @@ uint64_t OppoDevice::getAuthenticatorId() {
 }
 
 int OppoDevice::cancel() {
-    mReceivedCancel = false;
+    {
+        std::lock_guard<std::mutex> lock(mCancelMutex);
+        mReceivedCancel = false;
+        mIgnoreLateCancel = false;
+    }
     int ret = toLegacyStatus(mService->cancel());
-    if (!mReceivedCancel) {
+    if (ret != 0) {
+        return ret;
+    }
+    bool shouldSynthesizeCancel = false;
+    {
+        std::unique_lock<std::mutex> lock(mCancelMutex);
+        if (!mReceivedCancel) {
+            mCancelCv.wait_for(lock, std::chrono::milliseconds(50),
+                               [this] { return mReceivedCancel; });
+        }
+        if (!mReceivedCancel) {
+            mIgnoreLateCancel = true;
+            shouldSynthesizeCancel = true;
+        }
+    }
+    if (shouldSynthesizeCancel) {
         ALOGD("No cancel from the OPPO service, sending our own");
         notifyError(FINGERPRINT_ERROR_CANCELED);
     }
-    return ret;
+    return 0;
 }
 
 int OppoDevice::enumerate() {
@@ -219,6 +244,11 @@ int OppoDevice::setActiveGroup(uint32_t gid, const char* storePath) {
 }
 
 int OppoDevice::authenticate(uint64_t operationId, uint32_t gid) {
+    {
+        std::lock_guard<std::mutex> lock(mCancelMutex);
+        mReceivedCancel = false;
+        mIgnoreLateCancel = false;
+    }
     mGid = gid;
     return toLegacyStatus(mService->authenticate(operationId, gid));
 }
@@ -226,7 +256,15 @@ int OppoDevice::authenticate(uint64_t operationId, uint32_t gid) {
 void OppoDevice::onError(int32_t error) {
     // The legacy enum has no "no error" member, so toLegacyError maps it to 0.
     if (error == 0) return;
-    if (error == FINGERPRINT_ERROR_CANCELED) mReceivedCancel = true;
+    if (error == FINGERPRINT_ERROR_CANCELED) {
+        std::lock_guard<std::mutex> lock(mCancelMutex);
+        if (mIgnoreLateCancel) {
+            ALOGD("Ignoring late ERROR_CANCELED after synthetic cancel");
+            return;
+        }
+        mReceivedCancel = true;
+        mCancelCv.notify_all();
+    }
     notifyError(error);
 }
 

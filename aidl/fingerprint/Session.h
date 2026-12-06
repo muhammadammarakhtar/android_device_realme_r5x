@@ -61,6 +61,7 @@ class Session : public BnSession {
     ndk::ScopedAStatus setIgnoreDisplayTouches(bool shouldIgnore) override;
 
     ndk::ScopedAStatus cancel();
+    void setActiveGroup();
     binder_status_t linkToDeath(AIBinder* binder);
     bool isClosed();
     void notify(const fingerprint_msg_t* msg);
