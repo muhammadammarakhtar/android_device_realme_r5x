@@ -8,9 +8,12 @@
 
 #include "OppoDevice.h"
 
+#include <algorithm>
 #include <cerrno>
 #include <chrono>
+#include <cstdio>
 #include <cstring>
+#include <fstream>
 #include <hidl/HidlTransportSupport.h>
 #include <log/log.h>
 #include <unistd.h>
@@ -40,8 +43,14 @@ int32_t toLegacyAcquired(oppo_fp::FingerprintAcquiredInfo info) {
         case oppo_fp::FingerprintAcquiredInfo::ACQUIRED_VENDOR:
             return FINGERPRINT_ACQUIRED_VENDOR_BASE;
         case oppo_fp::FingerprintAcquiredInfo::ACQUIRED_GOOD:
-        default:
             return FINGERPRINT_ACQUIRED_GOOD;
+        default:
+            /*
+             * ColorOS private codes (1001 = too similar, 1002 = finger already
+             * enrolled, ...). Reporting them as GOOD hides the failure, so ask
+             * the user for another touch instead.
+             */
+            return FINGERPRINT_ACQUIRED_INSUFFICIENT;
     }
 }
 
@@ -73,12 +82,24 @@ int toLegacyStatus(oppo_fp::RequestStatus status) {
     return status == oppo_fp::RequestStatus::SYS_OK ? 0 : -EINVAL;
 }
 
+constexpr uint32_t kOppoBogusRemaining = 1000;
+
 class OppoClientCallback : public oppo_fp::IBiometricsFingerprintClientCallback {
   public:
     explicit OppoClientCallback(OppoDevice* device) : mDevice(device) {}
 
     Return<void> onEnrollResult(uint64_t, uint32_t fingerId, uint32_t groupId,
                                 uint32_t remaining) override {
+        /*
+         * fpc do_enroll reports a rejected sample (FPC_ENROL_FAILED_ALREADY_ENROLED)
+         * as fid=0, remaining=9999. That is not progress: forwarding it makes
+         * Settings think the first sample landed and restart enrollment, which
+         * leaves the TA outside its ENROL state (FPC_ERROR_STATE).
+         */
+        if (fingerId == 0 && remaining >= kOppoBogusRemaining) {
+            ALOGW("Dropping bogus onEnrollResult(fid=0, rem=%u)", remaining);
+            return Void();
+        }
         mDevice->onEnrollResult(fingerId, groupId, remaining);
         return Void();
     }
@@ -222,16 +243,63 @@ int OppoDevice::enumerate() {
     int ret = toLegacyStatus(mService->enumerate());
     if (ret != 0 || mReceivedEnumerate) return ret;
 
-    // The OPPO service stays quiet, so replay what onSyncTemplates last told us.
-    size_t remaining = mKnownFingers.size();
+    /*
+     * fpc_enumerate in the OPPO service is a stub, and on_sync_templates only
+     * fires after an enroll or remove, never at boot. Replay the persisted
+     * list; reporting 0 here makes the framework's InternalCleanupClient drop
+     * every enrolled finger after each reboot ("fingerprint no longer
+     * recognized").
+     */
+    std::vector<uint32_t> fids;
+    {
+        std::lock_guard<std::mutex> lock(mFingersLock);
+        fids = mKnownFingers;
+    }
+    ALOGI("enumerate: replaying %zu template(s)", fids.size());
+    size_t remaining = fids.size();
     if (remaining == 0) {
         notifyEnumerate(0, mGid, 0);
     } else {
-        for (auto fid : mKnownFingers) {
+        for (auto fid : fids) {
             notifyEnumerate(fid, mGid, --remaining);
         }
     }
     return ret;
+}
+
+void OppoDevice::loadFingersLocked() {
+    mKnownFingers.clear();
+    if (mCachePath.empty()) return;
+    std::ifstream in(mCachePath);
+    uint32_t fid;
+    while (in >> fid) {
+        if (fid != 0 && std::find(mKnownFingers.begin(), mKnownFingers.end(), fid) ==
+                                mKnownFingers.end()) {
+            mKnownFingers.push_back(fid);
+        }
+    }
+    ALOGI("Loaded %zu template id(s) from %s", mKnownFingers.size(), mCachePath.c_str());
+}
+
+void OppoDevice::saveFingersLocked() {
+    if (mCachePath.empty()) return;
+    const std::string tmp = mCachePath + ".tmp";
+    {
+        std::ofstream out(tmp, std::ios::trunc);
+        if (!out) {
+            ALOGE("Can't write %s: %s", tmp.c_str(), strerror(errno));
+            return;
+        }
+        for (auto fid : mKnownFingers) out << fid << "\n";
+        out.flush();
+        if (!out) {
+            ALOGE("Short write to %s", tmp.c_str());
+            return;
+        }
+    }
+    if (rename(tmp.c_str(), mCachePath.c_str()) != 0) {
+        ALOGE("Can't rename %s: %s", tmp.c_str(), strerror(errno));
+    }
 }
 
 int OppoDevice::remove(uint32_t gid, uint32_t fid) {
@@ -240,6 +308,14 @@ int OppoDevice::remove(uint32_t gid, uint32_t fid) {
 
 int OppoDevice::setActiveGroup(uint32_t gid, const char* storePath) {
     mGid = gid;
+    {
+        // Load before calling the service: it may answer with on_sync_templates.
+        std::lock_guard<std::mutex> lock(mFingersLock);
+        std::string dir(storePath ? storePath : "");
+        if (!dir.empty() && dir.back() != '/') dir += '/';
+        mCachePath = dir.empty() ? "" : dir + kFingerCacheName;
+        loadFingersLocked();
+    }
     return toLegacyStatus(mService->setActiveGroup(gid, hidl_string(storePath)));
 }
 
@@ -273,10 +349,25 @@ void OppoDevice::onAcquired(int32_t info) {
 }
 
 void OppoDevice::onEnrollResult(uint32_t fid, uint32_t gid, uint32_t remaining) {
+    if (fid != 0 && remaining == 0) {
+        std::lock_guard<std::mutex> lock(mFingersLock);
+        if (std::find(mKnownFingers.begin(), mKnownFingers.end(), fid) == mKnownFingers.end()) {
+            mKnownFingers.push_back(fid);
+            saveFingersLocked();
+        }
+    }
     notifyEnrollResult(fid, gid, remaining);
 }
 
 void OppoDevice::onRemoved(uint32_t fid, uint32_t gid, uint32_t remaining) {
+    {
+        std::lock_guard<std::mutex> lock(mFingersLock);
+        auto it = std::find(mKnownFingers.begin(), mKnownFingers.end(), fid);
+        if (it != mKnownFingers.end()) {
+            mKnownFingers.erase(it);
+            saveFingersLocked();
+        }
+    }
     notifyRemoved(fid, gid, remaining);
 }
 
@@ -287,11 +378,26 @@ void OppoDevice::onEnumerate(uint32_t fid, uint32_t gid, uint32_t remaining) {
 
 void OppoDevice::onAuthenticated(uint32_t fid, uint32_t gid, const uint8_t* token,
                                  size_t tokenSize) {
+    if (fid != 0) {
+        // A successful match proves the template exists: self-heal the cache.
+        std::lock_guard<std::mutex> lock(mFingersLock);
+        if (std::find(mKnownFingers.begin(), mKnownFingers.end(), fid) == mKnownFingers.end()) {
+            mKnownFingers.push_back(fid);
+            saveFingersLocked();
+        }
+    }
     notifyAuthenticated(fid, gid, token, tokenSize);
 }
 
 void OppoDevice::onSyncTemplates(const std::vector<uint32_t>& fids) {
-    mKnownFingers = fids;
+    // Authoritative list straight from the TEE template database.
+    std::lock_guard<std::mutex> lock(mFingersLock);
+    mKnownFingers.clear();
+    for (auto fid : fids) {
+        if (fid != 0) mKnownFingers.push_back(fid);
+    }
+    ALOGI("onSyncTemplates: %zu template(s)", mKnownFingers.size());
+    saveFingersLocked();
 }
 
 }  // namespace aidl::android::hardware::biometrics::fingerprint

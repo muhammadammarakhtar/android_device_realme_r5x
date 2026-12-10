@@ -114,7 +114,15 @@ ndk::ScopedAStatus Fingerprint::getSensorProps(std::vector<SensorProps>* out) {
 ndk::ScopedAStatus Fingerprint::createSession(int32_t /*sensorId*/, int32_t userId,
                                               const std::shared_ptr<ISessionCallback>& cb,
                                               std::shared_ptr<ISession>* out) {
-    CHECK(mSession == nullptr || mSession->isClosed()) << "Open session already exists!";
+    /*
+     * The framework may recreate a session (user switch, scheduler reset after
+     * a binder death) before the old one was closed. Aborting the whole HAL
+     * here kills any enrollment in flight, so retire the stale session instead.
+     */
+    if (mSession != nullptr && !mSession->isClosed()) {
+        ALOGW("createSession: closing stale open session");
+        mSession->close();
+    }
 
     mSession = SharedRefBase::make<Session>(mDevice.get(), userId, cb, mLockoutTracker);
     *out = mSession;

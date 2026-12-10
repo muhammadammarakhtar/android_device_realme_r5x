@@ -10,6 +10,7 @@
 
 #include <condition_variable>
 #include <mutex>
+#include <string>
 #include <vector>
 
 #include "FingerprintDevice.h"
@@ -56,8 +57,20 @@ class OppoDevice : public FingerprintDevice {
     bool mReceivedCancel = false;
     bool mIgnoreLateCancel = false;
     bool mReceivedEnumerate = false;
-    std::vector<uint32_t> mKnownFingers;
     uint32_t mGid = 0;
+
+    /*
+     * Enrolled template ids, persisted next to user.db so enumerate() can
+     * answer truthfully after a reboot (the OPPO service never reports them
+     * at boot). Guarded by mFingersLock: written from the hwbinder callback
+     * thread, read from the AIDL binder thread.
+     */
+    static constexpr const char* kFingerCacheName = "r5x_fids";
+    std::mutex mFingersLock;
+    std::vector<uint32_t> mKnownFingers;
+    std::string mCachePath;
+    void loadFingersLocked();
+    void saveFingersLocked();
 };
 
 }  // namespace aidl::android::hardware::biometrics::fingerprint
