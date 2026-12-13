@@ -67,6 +67,8 @@ class OppoDevice : public FingerprintDevice {
      */
     static constexpr const char* kFingerCacheName = "r5x_fids";
     std::mutex mFingersLock;
+    std::condition_variable mSyncCv;
+    bool mSyncedTemplates = false;
     std::vector<uint32_t> mKnownFingers;
     std::string mCachePath;
     void loadFingersLocked();

@@ -309,14 +309,22 @@ int OppoDevice::remove(uint32_t gid, uint32_t fid) {
 int OppoDevice::setActiveGroup(uint32_t gid, const char* storePath) {
     mGid = gid;
     {
-        // Load before calling the service: it may answer with on_sync_templates.
+        // Load persisted cache before calling the service; also arm mSyncCv so
+        // we wait for the oneway onSyncTemplates callback from TrustZone.
         std::lock_guard<std::mutex> lock(mFingersLock);
+        mSyncedTemplates = false;
         std::string dir(storePath ? storePath : "");
         if (!dir.empty() && dir.back() != '/') dir += '/';
         mCachePath = dir.empty() ? "" : dir + kFingerCacheName;
         loadFingersLocked();
     }
-    return toLegacyStatus(mService->setActiveGroup(gid, hidl_string(storePath)));
+    int ret = toLegacyStatus(mService->setActiveGroup(gid, hidl_string(storePath)));
+    if (ret == 0) {
+        std::unique_lock<std::mutex> lock(mFingersLock);
+        mSyncCv.wait_for(lock, std::chrono::milliseconds(200),
+                         [this] { return mSyncedTemplates; });
+    }
+    return ret;
 }
 
 int OppoDevice::authenticate(uint64_t operationId, uint32_t gid) {
@@ -391,13 +399,17 @@ void OppoDevice::onAuthenticated(uint32_t fid, uint32_t gid, const uint8_t* toke
 
 void OppoDevice::onSyncTemplates(const std::vector<uint32_t>& fids) {
     // Authoritative list straight from the TEE template database.
-    std::lock_guard<std::mutex> lock(mFingersLock);
-    mKnownFingers.clear();
-    for (auto fid : fids) {
-        if (fid != 0) mKnownFingers.push_back(fid);
+    {
+        std::lock_guard<std::mutex> lock(mFingersLock);
+        mKnownFingers.clear();
+        for (auto fid : fids) {
+            if (fid != 0) mKnownFingers.push_back(fid);
+        }
+        mSyncedTemplates = true;
+        ALOGI("onSyncTemplates: %zu template(s)", mKnownFingers.size());
+        saveFingersLocked();
     }
-    ALOGI("onSyncTemplates: %zu template(s)", mKnownFingers.size());
-    saveFingersLocked();
+    mSyncCv.notify_all();
 }
 
 }  // namespace aidl::android::hardware::biometrics::fingerprint
