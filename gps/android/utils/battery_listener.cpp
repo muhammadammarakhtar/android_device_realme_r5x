@@ -38,6 +38,8 @@
 #include <android/hardware/health/2.1/IHealthInfoCallback.h>
 #include <healthhalutils/HealthHalUtils.h>
 #include <hidl/HidlTransportSupport.h>
+#include <condition_variable>
+#include <mutex>
 #include <thread>
 #include <log_util.h>
 
