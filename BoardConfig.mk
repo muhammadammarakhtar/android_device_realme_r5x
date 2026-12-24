@@ -85,7 +85,7 @@ BOARD_KERNEL_CMDLINE := \
     androidboot.android_dt_dir=/non-existent \
     androidboot.boot_devices=soc/4744000.sdhci
 
-TARGET_KERNEL_CLANG_VERSION := r563880c
+# Do not hardcode TARGET_KERNEL_CLANG_VERSION; let BoardConfigKernel.mk use $(LLVM_AOSP_PREBUILTS_VERSION) automatically across QPR/OS upgrades
 BOARD_KERNEL_IMAGE_NAME := Image.gz-dtb
 BOARD_KERNEL_PAGESIZE := 4096
 BOARD_KERNEL_OFFSET := 0x00008000
