@@ -1,5 +1,6 @@
-# BPF
-ro.bpf.kver_override=5.15.136
+# BPF (Linux 4.14.357 has 5.10 eBPF backport; 5.15+ triggers CGROUP_SOCKOPT/SOCK_OPS verifier failure)
+ro.bpf.kver_override=5.10.239
+persist.bpf.wattson.disable=true
 
 # FUSE passthrough
 persist.sys.fuse.passthrough.enable=true
