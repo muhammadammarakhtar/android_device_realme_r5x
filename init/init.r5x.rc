@@ -46,10 +46,12 @@ on property:vendor.post_boot.parsed=1
     # Enable PowerHAL hint processing
     setprop vendor.powerhal.init 1
 
-    # Override readahead to 128KiB
-    write /sys/block/mmcblk0/queue/read_ahead_kb 128
+    # Set optimal 256KiB eMMC queue & zero-readahead ZRAM page-cluster directly as init
+    write /sys/block/mmcblk0/queue/read_ahead_kb 256
+    write /sys/block/mmcblk0/queue/nr_requests 256
     write /sys/block/mmcblk1/queue/read_ahead_kb 128
 
-    # Back to default VM settings
+    # Back to default VM settings + ZRAM swap page-cluster=0 (prevents 32KB swap thrash on 3.5GB RAM)
+    write /proc/sys/vm/page-cluster 0
     write /proc/sys/vm/dirty_expire_centisecs 3000
     write /proc/sys/vm/dirty_background_ratio 10
