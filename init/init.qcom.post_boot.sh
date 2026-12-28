@@ -31,9 +31,14 @@ target=`getprop ro.board.platform`
 
 function configure_memory_parameters() {
     # Set allocstall_threshold to 0 for all targets.
-    # Set swappiness to 100 for all targets
+    # Set swappiness to 100 for all targets and page-cluster to 0 (no 32KB swap readahead thrashing on compressed ZRAM)
     echo 0 > /sys/module/vmpressure/parameters/allocstall_threshold
     echo 100 > /proc/sys/vm/swappiness
+    echo 0 > /proc/sys/vm/page-cluster
+
+    # Smooth eMMC I/O queue under heavy Android 17 multitasking on 3.5GB RAM
+    echo 256 > /sys/block/mmcblk0/queue/read_ahead_kb
+    echo 256 > /sys/block/mmcblk0/queue/nr_requests
 
     # Disable wsf for all targets beacause we are using efk.
     # wsf Range : 1..1000 So set to bare minimum value 1.

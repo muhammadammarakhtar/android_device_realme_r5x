@@ -173,10 +173,13 @@ persist.vendor.ims.disableQXDMLogs=1
 # Keystore
 ro.hardware.keystore_desede=true
 
-# Low Memory Killer
+# Low Memory Killer (Proactive PSI tuning for 3.5GB RAM Android 17 QPR2 freeze immunity)
+ro.lmk.use_psi=true
+ro.lmk.use_minfree_levels=false
 ro.lmk.downgrade_pressure=60
 ro.lmk.kill_timeout_ms=100
-ro.lmk.psi_complete_stall_ms=150
+ro.lmk.psi_partial_stall_ms=70
+ro.lmk.psi_complete_stall_ms=130
 ro.lmk.swap_free_low_percentage=20
 ro.lmk.swap_util_max=90
 ro.lmk.thrashing_limit=30
