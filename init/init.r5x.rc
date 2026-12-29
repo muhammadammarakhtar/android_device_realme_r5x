@@ -3,9 +3,20 @@
 #
 
 on boot
+    # Permanently disable Android 17+ zygote_next (Rust Native Zygote uses Linux 5.3+ clone3() unsupported on Linux 4.14)
+    setprop persist.zygote.zygote_next.start_on_boot false
+    stop zygote_next
+
     # GPU boost
     chown system system /sys/class/kgsl/kgsl-3d0/min_pwrlevel
     chmod 0660 /sys/class/kgsl/kgsl-3d0/min_pwrlevel
+
+on property:persist.zygote.zygote_next.start_on_boot=true
+    setprop persist.zygote.zygote_next.start_on_boot false
+    stop zygote_next
+
+on property:init.svc.zygote_next=running
+    stop zygote_next
 
 on property:persist.vendor.hvdcp_opti.start=1
     chown root system /sys/class/power_supply/bms/soh

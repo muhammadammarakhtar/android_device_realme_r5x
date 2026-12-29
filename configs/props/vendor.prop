@@ -160,6 +160,9 @@ persist.vendor.dpmhalservice.enable=1
 # DRM
 drm.service.enabled=true
 
+# FRP (PersistentDataBlockService on /dev/block/mmcblk0p41)
+ro.frp.pst=/dev/block/bootdevice/by-name/frp
+
 # HWUI
 debug.hwui.target_cpu_time_percent=30
 debug.hwui.use_hint_manager=true

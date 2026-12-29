@@ -187,6 +187,14 @@ bool OppoDevice::open() {
 }
 
 uint64_t OppoDevice::preEnroll() {
+    for (int attempt = 0; attempt < 10; ++attempt) {
+        uint64_t challenge = mService->preEnroll();
+        if (challenge != 0) {
+            return challenge;
+        }
+        ALOGW("preEnroll returned 0 (attempt %d/10); waiting 50ms for TrustZone TA...", attempt + 1);
+        usleep(50000);
+    }
     return mService->preEnroll();
 }
 
